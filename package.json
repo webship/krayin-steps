@@ -1,0 +1,75 @@
+{
+  "name": "@webship-js/krayin-steps",
+  "version": "2.0.0",
+  "description": "Cucumber step definitions for the open-source CRM, a pack for webship-js (Playwright and Cucumber): the admin login and its refusals, leads (create, the pipeline board and its stages, won and lost), persons and organizations, products, quotes, activities (call, meeting, note), mail sent to the local mail catcher, the pipelines and their stages, users, roles and groups, attributes and web forms. What a scenario makes is removed at its end.",
+  "main": "tests/step-definitions/crm-helpers.js",
+  "files": [
+    "tests/step-definitions/",
+    "tests/features/",
+    "site/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "assets/logo.svg"
+  ],
+  "scripts": {
+    "test": "cucumber-js --config cucumber.js",
+    "test:dry": "cucumber-js --config cucumber.js --dry-run",
+    "test:examples": "node tests/check-examples.js",
+    "test:paths": "node tests/check-paths.js",
+    "test:must-fail": "node tests/check-must-fail.js",
+    "test:chromium": "BROWSER=chromium cucumber-js --config cucumber.js",
+    "test:firefox": "BROWSER=firefox cucumber-js --config cucumber.js",
+    "test:webkit": "BROWSER=webkit cucumber-js --config cucumber.js",
+    "test:headed": "HEADLESS=false cucumber-js --config cucumber.js",
+    "generate-reports": "generate-reports",
+    "test:fast": "SLOW_MO=0 cucumber-js --config cucumber.js"
+  },
+  "keywords": [
+    "webship-js",
+    "krayin",
+    "crm",
+    "leads",
+    "pipeline",
+    "sales",
+    "laravel",
+    "php",
+    "cucumber",
+    "cucumber-js",
+    "playwright",
+    "bdd",
+    "gherkin",
+    "step-definitions",
+    "e2e-testing"
+  ],
+  "author": "Webship.co",
+  "funding": {
+    "type": "individual",
+    "url": "https://webship.co/sponsor"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webship/krayin-steps.git"
+  },
+  "bugs": {
+    "url": "https://github.com/webship/krayin-steps/issues"
+  },
+  "homepage": "https://github.com/webship/krayin-steps#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">= 24.0"
+  },
+  "peerDependencies": {
+    "webship-js": "^2.0.21"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.0",
+    "webship-js": "^2.0.21"
+  },
+  "overrides": {
+    "@cucumber/cucumber": "^12"
+  }
+}
