@@ -87,9 +87,15 @@ When(/^(I |we )*sign in with the email "([^"]*)" and the password "([^"]*)"$/, {
  * Example #5: And the sign-in should be refused with "our records"
  */
 Then(/^the sign-in should be refused with "([^"]*)"$/, async function (expected) {
-  await eventually(this, async () => [...await notices(this), ...await fieldErrors(this)].join(' | '), (text) => typeof text === 'string' && text.includes(expected),
-    (text) => friendly({
-      message: `Expected the sign-in form to refuse with "${expected}", found ${text && typeof text === 'string' && text ? `"${text}"` : 'no refusal'} (${this.page.url()}).`,
+  // The refusal is a toast that goes after a few seconds: a failure names the last one it saw.
+  let seen = '';
+  await eventually(this, async () => {
+    const text = [...await notices(this), ...await fieldErrors(this)].join(' | ');
+    if (text) seen = text;
+    return text;
+  }, (text) => typeof text === 'string' && text.includes(expected),
+    () => friendly({
+      message: `Expected the sign-in form to refuse with "${expected}", found ${seen ? `"${seen}"` : 'no refusal'} (${this.page.url()}).`,
       hint: 'The refusal shows as a notice at the foot of the sign-in form, or under a field. Send the form first (I sign in with the email "..." and the password "...").',
     }));
   if (!/\/admin\/login/.test(this.page.url())) {
