@@ -28,7 +28,10 @@ Cucumber-js. The pack covers what the CRM gives every sales team:
   web forms with their public page.
 
 Each step waits for what a person waits for (the next page, a dialog, a notice, a toast, the answer of the site to a
-drag on the board). No step waits on the clock.
+drag on the board). No step waits on the clock. Every wait has a ceiling from the configuration: webship-js's
+`waitBudget` (`worldParameters.timeouts.lookup`, `.step` and `.page`), and the pack's `worldParameters.crm.flowWait`
+(seconds, for a step that runs a whole flow, past the 45 second step timeout) and `crm.mailWait` (seconds, for a mail
+to reach the mail catcher).
 
 No step phrase names the system: a scenario reads `When I move the lead "Bluefield website refresh" to the "Won" stage
 with the won value "5000"` and `Then the "Follow Up" stage should hold 1 lead`.
@@ -127,6 +130,11 @@ worldParameters: {
   },
   // The mail catcher (the default is the site's address on port 8026, DDEV's).
   mailUrl: process.env.MAIL_URL || null,
+  // The ceilings of the waits, in ms (webship-js's waitBudget; WEBSHIP_WAIT_LOOKUP, _STEP and _PAGE win).
+  timeouts: { lookup: 5000, step: 15000, page: 30000 },
+  // A whole flow of one step and a mail reaching the mail catcher, in seconds (WEBSHIP_CRM_FLOW_WAIT and
+  // WEBSHIP_CRM_MAIL_WAIT win; without them, the page length).
+  crm: { flowWait: 120, mailWait: 30 },
   // … webship-js's own parameters (minWaitTime, screenshot …)
 },
 ```

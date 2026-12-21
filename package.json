@@ -1,6 +1,6 @@
 {
   "name": "@webship-js/krayin-steps",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Cucumber step definitions for the open-source CRM, a pack for webship-js (Playwright and Cucumber): the admin login and its refusals, leads (create, the pipeline board and its stages, won and lost), persons and organizations, products, quotes, activities (call, meeting, note), mail sent to the local mail catcher, the pipelines and their stages, users, roles and groups, attributes and web forms. What a scenario makes is removed at its end.",
   "main": "tests/step-definitions/crm-helpers.js",
   "files": [
@@ -63,11 +63,11 @@
     "node": ">= 24.0"
   },
   "peerDependencies": {
-    "webship-js": "^2.0.21"
+    "webship-js": "^2.0.22"
   },
   "devDependencies": {
     "tsx": "^4.23.0",
-    "webship-js": "^2.0.21"
+    "webship-js": "^2.0.22"
   },
   "overrides": {
     "@cucumber/cucumber": "^12"
