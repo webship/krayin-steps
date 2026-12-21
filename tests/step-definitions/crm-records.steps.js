@@ -11,8 +11,14 @@
 // stopped run left behind is removed first ("the ... list has no row ...").
 
 const { Given, When, Then } = require('@cucumber/cucumber');
-const { friendly } = require('webship-js/tests/step-definitions/webship');
 const {
+  friendly, fillLocator, setChecked, OWN_LENGTH,
+} = require('webship-js/tests/step-definitions/webship');
+const {
+  click,
+  flow,
+  lookup,
+  timeoutIsFine,
   budget,
   clean,
   listed,
@@ -109,8 +115,8 @@ async function rowAction(world, text, icon, name) {
   const row = await gridRow(world, text);
   const action = row.locator(`.${icon}`).first();
   if (!(await action.count())) throw friendly({ message: `The row "${text}" offers no "${name}" action.`, hint: 'The role of the account may not allow it, or this list has no such action.' });
-  const popup = world.page.context().waitForEvent('page', { timeout: 3000 }).catch(() => null);
-  await Promise.all([world.page.waitForURL((url) => url.href !== world.page.url(), { timeout: budget(world) }).catch(() => {}), action.click()]);
+  const popup = world.page.context().waitForEvent('page', { timeout: lookup(world) }).catch(timeoutIsFine);
+  await Promise.all([world.page.waitForURL((url) => url.href !== world.page.url(), { timeout: budget(world) }).catch(timeoutIsFine), click(world, action, name)]);
   const opened = await popup;
   if (opened) {
     // A list that opens its records in a new tab: follow it in this one.
@@ -118,7 +124,7 @@ async function rowAction(world, text, icon, name) {
     await opened.close();
     await open(world, url);
   }
-  await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(() => {});
+  await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(timeoutIsFine);
 }
 
 /**
@@ -192,7 +198,7 @@ Then(/^the row "([^"]*)" should( not)* offer to be deleted$/, async function (te
  * Example #4: Given the "Leads list" list has no row "Webship test lead"
  * Example #5: Given the "Roles" list has no row "Webship test role"
  */
-Given(/^the "([^"]*)" list has no row "([^"]*)"$/, { timeout: 120000 }, async function (screen, text) {
+Given(/^the "([^"]*)" list has no row "([^"]*)"$/, OWN_LENGTH, flow(async function (screen, text) {
   await open(this, adminUrl(this, screenPath(screen)));
   await searchGrid(this, text);
   for (let i = 0; i < 10; i += 1) {
@@ -200,7 +206,7 @@ Given(/^the "([^"]*)" list has no row "([^"]*)"$/, { timeout: 120000 }, async fu
     await deleteGridRow(this, text);
     await searchGrid(this, text);
   }
-});
+}));
 
 /**
  * Fill in the fields of the form on the page (or of the dialog open on it) by
@@ -214,11 +220,11 @@ Given(/^the "([^"]*)" list has no row "([^"]*)"$/, { timeout: 120000 }, async fu
  * Example #4: When I fill in the record form with:
  * Example #5: And we fill in the record form with:
  */
-When(/^(I |we )*fill in the record form with:$/, { timeout: 120000 }, async function (pronounCase, table) {
+When(/^(I |we )*fill in the record form with:$/, OWN_LENGTH, flow(async function (pronounCase, table) {
   for (const [label, value] of table.raw()) {
     await fillField(this, label, value);
   }
-});
+}));
 
 /**
  * Assert the value a field of the form shows: the text typed, the option
@@ -248,9 +254,9 @@ Then(/^the "([^"]*)" field should hold "([^"]*)"$/, async function (label, expec
  * Example #4: When I save the form with "Save Group"
  * Example #5: When I save the form with "Save Pipeline"
  */
-When(/^(I |we )*save the form with "([^"]*)"$/, { timeout: 120000 }, async function (pronounCase, name) {
+When(/^(I |we )*save the form with "([^"]*)"$/, OWN_LENGTH, flow(async function (pronounCase, name) {
   this.__crmLastSave = await pressAndWait(this, name);
-});
+}));
 
 /**
  * Assert the error a field of the form shows (the form checks its fields in
@@ -321,7 +327,7 @@ When(/^(I |we )*select the row "([^"]*)"$/, async function (pronounCase, text) {
   const row = await gridRow(this, text);
   const box = row.locator('input[name^="mass_action_select_record_"]').first();
   if (!(await box.count())) throw friendly({ message: `The row "${text}" has no selection box.`, hint: 'This list has no actions on selected rows; use the row\'s own actions.' });
-  await row.locator('label[for^="mass_action_select_record_"]').first().click();
+  await click(this, row.locator('label[for^="mass_action_select_record_"]').first(), `the selection box of "${text}"`);
   await eventually(this, () => box.isChecked(), (on) => on === true, () => friendly({ message: `The row "${text}" did not get selected.`, hint: 'Its selection box is at the start of the row.' }));
 });
 
@@ -343,12 +349,12 @@ When(/^(I |we )*apply "([^"]*)" to the selected rows$/, async function (pronounC
     const names = await page.getByRole('button').filter({ visible: true }).allInnerTexts().catch(() => []);
     throw friendly({ message: `The list offers no action "${action}" for the selected rows. Buttons: ${listed(names)}.`, hint: 'Select a row first (I select the row "..."); the actions show next to the count of selected rows.' });
   }
-  await button.click();
+  await click(this, button, action);
   const agree = page.getByRole('button', { name: 'Agree', exact: true }).filter({ visible: true });
   await agree.waitFor({ state: 'visible', timeout: budget(this) });
   const answer = page.waitForResponse((r) => r.request().method() !== 'GET' && /mass-|mass_/.test(r.url()), { timeout: budget(this) });
-  await agree.click();
+  await click(this, agree, 'Agree');
   const response = await answer;
   if (!response.ok()) throw friendly({ message: `The site refused "${action}": ${response.status()}.`, hint: 'The role of the account may not allow it.' });
-  await page.waitForResponse((r) => r.url().includes('pagination'), { timeout: budget(this) }).catch(() => {});
+  await page.waitForResponse((r) => r.url().includes('pagination'), { timeout: budget(this) }).catch(timeoutIsFine);
 });

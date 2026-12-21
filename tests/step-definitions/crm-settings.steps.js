@@ -10,8 +10,14 @@
 // and their roles are only read.
 
 const { When, Then } = require('@cucumber/cucumber');
-const { friendly } = require('webship-js/tests/step-definitions/webship');
 const {
+  friendly, fillLocator, setChecked, OWN_LENGTH,
+} = require('webship-js/tests/step-definitions/webship');
+const {
+  click,
+  flow,
+  lookup,
+  timeoutIsFine,
   budget,
   escapeRegExp,
   clean,
@@ -62,7 +68,8 @@ async function permissionBox(world, path) {
 When(/^(I |we )*(tick|untick) the permission "([^"]*)" of the role form$/, async function (pronounCase, action, path) {
   const box = await permissionBox(this, path);
   const wanted = action === 'tick';
-  if ((await box.isChecked()) !== wanted) await box.locator('xpath=..').click();
+  // The check box is drawn over by its label: a person clicks the label.
+  if ((await box.isChecked()) !== wanted) await click(this, box.locator('xpath=..'), path);
   await eventually(this, () => box.isChecked(), (on) => on === wanted, () => friendly({ message: `The permission "${path}" did not ${action}.`, hint: 'Its label is the check box; "All" permissions hide the tree.' }));
 });
 
@@ -113,14 +120,14 @@ When(/^(I |we )*add the stage "([^"]*)" with the probability "(\d+)" to the pipe
   empty = values.indexOf('');
   if (empty < 0) {
     const before = values.length;
-    await page.getByRole('button', { name: 'Add Stage' }).click();
+    await click(this, page.getByRole('button', { name: 'Add Stage' }), 'Add Stage');
     await eventually(this, () => names.count(), (n) => n > before, () => friendly({ message: 'The pipeline form did not add a stage.', hint: 'The "Add Stage" button adds an empty stage before the won and the lost stages.' }));
     empty = (await names.evaluateAll((els) => els.map((el) => el.value.trim()))).indexOf('');
   }
   const field = names.nth(empty);
-  await field.fill(name);
+  await fillLocator(this.page, field, name, 'the name of the new stage');
   const block = field.locator('xpath=ancestor::div[2]');
-  await block.locator('input[name$="[probability]"]').fill(String(probability));
+  await fillLocator(this.page, block.locator('input[name$="[probability]"]'), String(probability), 'the probability of the new stage');
 });
 
 /**
@@ -154,7 +161,7 @@ Then(/^the pipeline form should list the stages "([^"]*)"$/, async function (lis
  * Example #4: When I open the public page of the web form "Webship test signup"
  * Example #5: Given I open the public page of the web form "Webship test form"
  */
-When(/^(I |we )*open the public page of the web form "([^"]*)"$/, { timeout: 120000 }, async function (pronounCase, title) {
+When(/^(I |we )*open the public page of the web form "([^"]*)"$/, OWN_LENGTH, flow(async function (pronounCase, title) {
   await open(this, adminUrl(this, 'settings/web-forms'));
   await searchGrid(this, title);
   await gridRow(this, title);
@@ -168,7 +175,7 @@ When(/^(I |we )*open the public page of the web form "([^"]*)"$/, { timeout: 120
   await this.page.getByRole('heading', { level: 1, name: title }).waitFor({ state: 'visible', timeout: budget(this) }).catch(() => {
     throw friendly({ message: `The public page of the web form does not show its title "${title}" (${this.page.url()}).`, hint: 'The public page shows the form\'s title as its heading.' });
   });
-});
+}));
 
 /**
  * Send the web form of the public page (its submit button, by its label) and
@@ -186,8 +193,8 @@ When(/^(I |we )*send the web form with "([^"]*)"$/, async function (pronounCase,
     const names = await this.page.getByRole('button').allInnerTexts().catch(() => []);
     throw friendly({ message: `The web form has no "${label}" button. Buttons: ${listed(names)}.`, hint: 'Name the button by the "Submit Button Label" of the web form.' });
   }
-  const answer = this.page.waitForResponse((r) => r.request().method() === 'POST' && /\/web-forms\/forms\//.test(r.url()), { timeout: 5000 }).catch(() => null);
-  await button.click();
+  const answer = this.page.waitForResponse((r) => r.request().method() === 'POST' && /\/web-forms\/forms\//.test(r.url()), { timeout: lookup(this) }).catch(timeoutIsFine);
+  await click(this, button, label);
   const response = await answer;
   this.__crmWebForm = response ? { status: response.status(), body: await response.json().catch(() => ({})) } : null;
   if (!response) {

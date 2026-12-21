@@ -10,8 +10,14 @@
 // never creates or deletes users.
 
 const { Given, When, Then } = require('@cucumber/cucumber');
-const { friendly } = require('webship-js/tests/step-definitions/webship');
 const {
+  friendly, fillLocator, setChecked, OWN_LENGTH,
+} = require('webship-js/tests/step-definitions/webship');
+const {
+  click,
+  flow,
+  lookup,
+  timeoutIsFine,
   budget,
   clean,
   listed,
@@ -40,9 +46,9 @@ const {
  * Example #4: And I am a logged in user with the "sales" user
  * Example #5: Given I am a logged in user with the "manager" user
  */
-Given(/^(I am |we are )*a logged in user with( the)* "([^"]*)"( user)*$/, { timeout: 120000 }, async function (pronounCase, theCase, handle, userCase) {
+Given(/^(I am |we are )*a logged in user with( the)* "([^"]*)"( user)*$/, OWN_LENGTH, flow(async function (pronounCase, theCase, handle, userCase) {
   await logInAs(this, handle);
-});
+}));
 
 /**
  * Sign in through the sign-in form as an account of the users registry, as a
@@ -55,10 +61,10 @@ Given(/^(I am |we are )*a logged in user with( the)* "([^"]*)"( user)*$/, { time
  * Example #4: Given I log in as "sales" with the sign-in form
  * Example #5: When I log in as "manager" with the sign-in form
  */
-When(/^(I |we )*log in as "([^"]*)" with the sign-in form$/, { timeout: 120000 }, async function (pronounCase, handle) {
+When(/^(I |we )*log in as "([^"]*)" with the sign-in form$/, OWN_LENGTH, flow(async function (pronounCase, handle) {
   forgetSession(this);
   await logInAs(this, handle, { form: true });
-});
+}));
 
 /**
  * Send the sign-in form with an email address and a password. The step does
@@ -70,11 +76,11 @@ When(/^(I |we )*log in as "([^"]*)" with the sign-in form$/, { timeout: 120000 }
  * Example #4: When I sign in with the email "not-an-address" and the password "Something-1"
  * Example #5: When I sign in with the email "administrator@example.com" and the password "Wrong-password-2"
  */
-When(/^(I |we )*sign in with the email "([^"]*)" and the password "([^"]*)"$/, { timeout: 120000 }, async function (pronounCase, email, password) {
+When(/^(I |we )*sign in with the email "([^"]*)" and the password "([^"]*)"$/, OWN_LENGTH, flow(async function (pronounCase, email, password) {
   await this.page.context().clearCookies();
   forgetSession(this);
   await submitLogin(this, { email, password });
-});
+}));
 
 /**
  * Assert the refusal the sign-in form shows after a sign-in the site did not
@@ -148,10 +154,10 @@ When(/^(I |we )*sign out$/, async function (pronounCase) {
   }
   // The account menu is the round button with the account's initial, the last one of the page header.
   const menu = page.locator('header button').filter({ hasText: /^\s*\S{1,2}\s*$/ }).last();
-  await menu.click();
+  await click(this, menu, 'the account menu');
   const link = page.getByRole('link', { name: 'Sign Out' });
   await link.waitFor({ state: 'visible', timeout: budget(this) });
-  await Promise.all([page.waitForURL(/\/admin\/login/, { timeout: budget(this) }), link.click()]);
+  await Promise.all([page.waitForURL(/\/admin\/login/, { timeout: budget(this) }), click(this, link, 'Sign Out')]);
 });
 
 /**
@@ -170,7 +176,7 @@ When(/^(I |we )*sign out$/, async function (pronounCase) {
  */
 When(/^(I |we )*open the "([^"]*)" screen$/, async function (pronounCase, name) {
   const response = await open(this, adminUrl(this, screenPath(name)));
-  this.__crmLastStatus = response ? response.status() : 0;
+  this.__crmLastStatus = response ? response.status : 0;
 });
 
 const REFUSAL = /not allowed to access this page/i;

@@ -16,14 +16,84 @@
 // form in the background. A step waits for what a person waits for (the rows,
 // the cards, the notice, the answer of the request), never on the clock.
 //
-// Everything builds on webship-js's own `friendly` so the steps fail the way
-// the core webship-js steps do: what was expected, what was found, a hint.
+// Everything builds on webship-js's own helpers (`friendly`, `gotoUrl`,
+// `clickLocator`, `fillLocator`, `setChecked`, `eventually`, `waitBudget`) so the
+// steps fail the way the core webship-js steps do: what was expected, what was
+// found, a hint. Every length comes from the configuration (`waitBudget`, and
+// `worldParameters.crm.flowWait` for a whole flow), never from the code.
 
-const { friendly } = require('webship-js/tests/step-definitions/webship');
+const webship = require('webship-js/tests/step-definitions/webship');
+const { getLastResponse } = require('webship-js/tests/step-definitions/response.steps');
 
-/** The per-assertion wait budget: `minWaitTime.page` from cucumber.js, at least 15 seconds. */
+const {
+  friendly, isTimeout, waitBudget, gotoUrl, clickLocator, fillLocator, setChecked, withinTimeLimit,
+} = webship;
+
+/**
+ * The per-assertion wait budget: `minWaitTime.page` from cucumber.js, at least
+ * webship-js's `waitBudget(world, 'step')` (`WEBSHIP_WAIT_STEP`, then
+ * `worldParameters.timeouts.step`, 10 seconds by default; this pack's
+ * cucumber.js sets 15).
+ */
 function budget(world) {
-  return Math.max((world && world.minWaitTime && world.minWaitTime.page) || 0, 15000);
+  return Math.max((world && world.minWaitTime && world.minWaitTime.page) || 0, waitBudget(world, 'step'));
+}
+
+/**
+ * How long a look for something that shows at once or not at all may take:
+ * webship-js's `waitBudget(world, 'lookup')` (`worldParameters.timeouts.lookup`,
+ * 5 seconds by default).
+ */
+function lookup(world) {
+  return waitBudget(world, 'lookup');
+}
+
+/**
+ * How long a whole flow of one step may take (signing in, filling in and
+ * saving a form, sending a mail): `WEBSHIP_CRM_FLOW_WAIT` (seconds), then
+ * `worldParameters.crm.flowWait` (seconds), then webship-js's
+ * `waitBudget(world, 'page')`. Such a step is defined with `flow()`.
+ */
+function flowWait(world) {
+  const seconds = Number(process.env.WEBSHIP_CRM_FLOW_WAIT)
+    || Number(world && world.parameters && world.parameters.crm && world.parameters.crm.flowWait);
+  return seconds > 0 ? seconds * 1000 : waitBudget(world, 'page');
+}
+
+/**
+ * How long a mail may take to reach the mail catcher: `WEBSHIP_CRM_MAIL_WAIT`
+ * (seconds), then `worldParameters.crm.mailWait` (seconds), then webship-js's
+ * `waitBudget(world, 'page')`.
+ */
+function mailWait(world) {
+  const seconds = Number(process.env.WEBSHIP_CRM_MAIL_WAIT)
+    || Number(world && world.parameters && world.parameters.crm && world.parameters.crm.mailWait);
+  return seconds > 0 ? seconds * 1000 : waitBudget(world, 'page');
+}
+
+/**
+ * The code of a step that runs a whole flow, past webship-js's 45 second step
+ * timeout when the configuration says so: defined with webship-js's
+ * `OWN_LENGTH`, it is bounded by `withinTimeLimit(flowWait(world))`. Keeps the
+ * number of arguments of the step's function (cucumber-js checks it).
+ */
+function flow(code) {
+  const wrapped = function flowStep(...args) {
+    return withinTimeLimit(flowWait(this), 'The step', () => code.apply(this, args));
+  };
+  Object.defineProperty(wrapped, 'length', { value: code.length });
+  return wrapped;
+}
+
+/** For a wait whose running out the step reads itself (a response that may not come): only a timeout is let go. */
+function timeoutIsFine(error) {
+  if (!isTimeout(error)) throw error;
+  return null;
+}
+
+/** Click a located element with webship-js's `clickLocator`, within the wait budget; the failure says why not. */
+async function click(world, locator, name, hint) {
+  await clickLocator(world.page, locator, name, { world, timeout: budget(world), hint });
 }
 
 /** Escape a literal string for use in a RegExp. */
@@ -106,47 +176,39 @@ function screenPath(name) {
 }
 
 /**
- * Open an address and wait for the page to load; returns the answer of the
- * page. A network change on the machine (a container starting next door)
- * aborts the load once: it is loaded again.
+ * Open an address with webship-js's `gotoUrl` (friendly errors for a site that
+ * does not answer, a load again after a network change) and wait for the page
+ * to load; returns the answer of the page (`{ status, url, headers }`, webship-js's
+ * `getLastResponse`).
  */
 async function open(world, url) {
-  let response = null;
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      response = await world.page.goto(url, { waitUntil: 'domcontentloaded', timeout: budget(world) * 2 });
-      break;
-    } catch (err) {
-      const message = String(err && err.message);
-      if (attempt > 0 || !/ERR_NETWORK_CHANGED|ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_ABORTED/.test(message)) {
-        if (/ERR_CONNECTION_REFUSED/.test(message)) {
-          throw friendly({ message: `Could not reach "${url}".`, hint: 'Is the site running (ddev start in its folder)? Check LAUNCH_URL.' });
-        }
-        throw err;
-      }
-      await world.page.waitForTimeout(1000);
-    }
-  }
-  await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(() => {});
-  return response;
+  await gotoUrl(world.page, url);
+  await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(timeoutIsFine);
+  return getLastResponse(world);
 }
 
+const READ_FAILED = Symbol('the read failed');
+
 /**
- * Wait until `read()` gives a value `check()` accepts, and return it; fail with
- * `explain(lastValue)` (a friendly error) when the budget runs out.
+ * Wait until `read()` gives a value `check()` accepts, and return it, with
+ * webship-js's `eventually`; fail with `explain(lastValue)` (a friendly error,
+ * in the step's own words) when the budget runs out. A read that throws gives
+ * `{ error }` to `explain`. A read must not wait for an element: it runs inside
+ * the wait.
  */
 async function eventually(world, read, check, explain, timeout) {
-  const deadline = Date.now() + (timeout || budget(world));
   let value;
-  for (;;) {
-    try {
-      value = await read();
-      if (check(value)) return value;
-    } catch (e) {
-      value = { error: e };
-    }
-    if (Date.now() > deadline) throw await explain(value);
-    await world.page.waitForTimeout(150);
+  try {
+    return await webship.eventually(world, async () => {
+      try {
+        value = await read();
+      } catch (e) {
+        value = { error: e, [READ_FAILED]: true };
+      }
+      return value;
+    }, (v) => !(v && v[READ_FAILED]) && check(v), { timeout: timeout || budget(world) });
+  } catch (e) {
+    throw await explain(value);
   }
 }
 
@@ -201,8 +263,8 @@ async function signedInAs(world) {
   await open(world, adminUrl(world, 'account'));
   if (/\/admin\/login/.test(world.page.url())) return '';
   const email = world.page.locator('input#email[name="email"]');
-  await email.waitFor({ state: 'attached', timeout: budget(world) }).catch(() => {});
-  return clean(await email.inputValue().catch(() => ''));
+  const shown = await email.waitFor({ state: 'attached', timeout: budget(world) }).then(() => true, timeoutIsFine);
+  return shown ? clean(await email.inputValue()) : '';
 }
 
 /**
@@ -221,15 +283,15 @@ async function submitLogin(world, { email, password }) {
   await field.waitFor({ state: 'visible', timeout: budget(world) }).catch(() => {
     throw friendly({ message: `No sign-in form at ${page.url()}.`, hint: LOGIN_HINT });
   });
-  await field.fill(email);
-  await page.getByRole('textbox', { name: 'Password' }).fill(password);
+  await fillLocator(page, field, email, 'Email Address');
+  await fillLocator(page, page.getByRole('textbox', { name: 'Password' }), password, 'Password');
   await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' && /\/admin\/login/.test(r.url()), { timeout: budget(world) }).catch(() => {}),
-    page.getByRole('button', { name: 'Sign In' }).click(),
+    page.waitForResponse((r) => r.request().method() === 'POST' && /\/admin\/login/.test(r.url()), { timeout: budget(world) }).catch(timeoutIsFine),
+    click(world, page.getByRole('button', { name: 'Sign In' }), 'Sign In'),
   ]);
-  await page.waitForLoadState('load', { timeout: budget(world) }).catch(() => {});
+  await page.waitForLoadState('load', { timeout: budget(world) }).catch(timeoutIsFine);
   if (!/\/admin\/login/.test(page.url())) return '';
-  const refusal = await eventually(world, async () => [...await notices(world), ...await fieldErrors(world)], (all) => all.length > 0, () => null, 3000).catch(() => null);
+  const refusal = await eventually(world, async () => [...await notices(world), ...await fieldErrors(world)], (all) => all.length > 0, () => null, lookup(world)).catch(() => null);
   return (refusal && refusal.length) ? refusal.join(' | ') : 'the sign-in form came back';
 }
 
@@ -331,20 +393,20 @@ async function chooseInLookup(world, wrapper, value) {
   const page = world.page;
   const opener = wrapper.locator('span').filter({ hasText: /^\s*Click to (add|Add)\s*$/ }).first();
   const current = wrapper.locator('span[title]').first();
-  if (await opener.count()) await opener.click();
-  else await current.click();
+  if (await opener.count()) await click(world, opener, 'Click to add');
+  else await click(world, current, 'the chosen record');
   const input = wrapper.locator('input[type="text"]').filter({ visible: true }).first();
   await input.waitFor({ state: 'visible', timeout: budget(world) });
-  const answer = page.waitForResponse((r) => /\/(lookup|search)/.test(r.url()) && r.url().includes(encodeURIComponent(value).replace(/%20/g, '+').slice(0, 3)), { timeout: budget(world) }).catch(() => null);
-  await input.fill(value);
+  const answer = page.waitForResponse((r) => /\/(lookup|search)/.test(r.url()) && r.url().includes(encodeURIComponent(value).replace(/%20/g, '+').slice(0, 3)), { timeout: budget(world) }).catch(timeoutIsFine);
+  await fillLocator(page, input, value, 'the search of the lookup');
   await answer;
   const item = wrapper.locator('li').filter({ hasText: new RegExp(`^\\s*${escapeRegExp(value)}\\s*$`) }).filter({ visible: true }).first();
   await item.waitFor({ state: 'visible', timeout: budget(world) }).catch(async () => {
     const items = await wrapper.locator('li').filter({ visible: true }).allInnerTexts().catch(() => []);
     throw friendly({ message: `The lookup offers no "${value}". It offers: ${listed(items)}.`, hint: 'Name a record that exists, as its list shows it (a person, an organization, a product, a user).' });
   });
-  await item.click();
-  await page.waitForTimeout(0);
+  await click(world, item, value);
+  await world.smartSettle();
 }
 
 /**
@@ -364,7 +426,7 @@ async function fillField(world, label, value, scope) {
     const match = options.find((o) => clean(o).toLowerCase() === clean(value).toLowerCase());
     // A field with a text and a list beside it (an email and its kind, Work or Home): the text, unless the value is an option.
     if (!match && await text.count()) {
-      await text.fill(String(value));
+      await fillLocator(world.page, text, String(value), label);
       return null;
     }
     if (!match) throw friendly({ message: `The list "${label}" has no option "${value}". Options: ${listed(options)}.`, hint: 'Name an option as the list shows it.' });
@@ -373,13 +435,13 @@ async function fillField(world, label, value, scope) {
   }
   if (await checkbox.count() && !(await text.count())) {
     const on = /^(yes|on|true|checked|ticked)$/i.test(clean(value));
-    await checkbox.setChecked(on, { force: true });
+    await setChecked(checkbox, on, { timeout: budget(world) });
     return null;
   }
   if (!(await text.count())) throw friendly({ message: `The field "${label}" has no control a step can fill in.`, hint: 'The step fills in text fields, text areas, lists, check boxes and lookups.' });
-  await text.fill(String(value));
-  // A date field (a date picker) takes the typed value on its change event.
-  await text.dispatchEvent('change').catch(() => {});
+  await fillLocator(world.page, text, String(value), label);
+  // A date field (a date picker) takes the typed value when it is left, as a person leaves it.
+  await text.press('Tab');
   return null;
 }
 
@@ -390,7 +452,8 @@ async function fieldValue(world, label, scope) {
   if (await select.count()) return clean(await select.evaluate((el) => (el.selectedOptions[0] ? el.selectedOptions[0].textContent : '')));
   const text = wrapper.locator('input[type="text"], input[type="email"], textarea').filter({ visible: true }).first();
   if (await text.count()) return clean(await text.inputValue());
-  return clean(await wrapper.locator('span[title]').first().innerText().catch(() => ''));
+  // Read as it is (a read inside a wait must not wait for an element).
+  return clean((await wrapper.locator('span[title]').allInnerTexts())[0]);
 }
 
 /** Press a button of the open dialog or the page by its name, waiting for the request it sends. */
@@ -401,10 +464,10 @@ async function pressAndWait(world, name, { scope, request } = {}) {
     const names = await where.getByRole('button').filter({ visible: true }).allInnerTexts().catch(() => []);
     throw friendly({ message: `No button "${name}" on ${world.page.url()}. Buttons: ${listed(names)}.`, hint: 'Name the button as the form shows it ("Save Person", "Save Lead", "Save Note").' });
   }
-  const sent = world.page.waitForResponse((r) => r.request().method() !== 'GET' && (!request || request.test(r.url())), { timeout: budget(world) }).catch(() => null);
-  await button.click();
+  const sent = world.page.waitForResponse((r) => r.request().method() !== 'GET' && (!request || request.test(r.url())), { timeout: budget(world) }).catch(timeoutIsFine);
+  await click(world, button, name);
   const response = await sent;
-  await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(() => {});
+  await world.page.waitForLoadState('load', { timeout: budget(world) }).catch(timeoutIsFine);
   return response;
 }
 
@@ -443,11 +506,11 @@ async function gridTexts(world) {
 async function searchGrid(world, text) {
   await gridTotal(world);
   const field = world.page.locator('input[name="search"]').filter({ visible: true }).first();
-  const answer = world.page.waitForResponse((r) => r.url().includes('pagination') && r.request().method() === 'GET', { timeout: budget(world) }).catch(() => null);
-  await field.fill(text);
+  const answer = world.page.waitForResponse((r) => r.url().includes('pagination') && r.request().method() === 'GET', { timeout: budget(world) }).catch(timeoutIsFine);
+  await fillLocator(world.page, field, text, 'Search');
   await field.press('Enter');
   await answer;
-  await world.page.waitForTimeout(0);
+  await world.smartSettle();
 }
 
 /** The row of the list that shows a text (a cell's whole text, else a part of the row). */
@@ -477,11 +540,11 @@ async function deleteGridRow(world, text) {
   const row = await gridRow(world, text);
   const icon = row.locator('.icon-delete').first();
   if (!(await icon.count())) throw friendly({ message: `The row "${text}" has no delete action.`, hint: 'The account may not delete this kind of record (its role), or the list has no row actions.' });
-  await icon.click();
+  await click(world, icon, `the delete action of "${text}"`);
   const agree = world.page.getByRole('button', { name: 'Agree', exact: true }).filter({ visible: true });
   await agree.waitFor({ state: 'visible', timeout: budget(world) });
   const answer = world.page.waitForResponse((r) => r.request().method() === 'DELETE' || (r.request().method() === 'POST' && /delete|destroy/.test(r.url())), { timeout: budget(world) });
-  await agree.click();
+  await click(world, agree, 'Agree');
   const response = await answer;
   if (!response.ok()) {
     const body = await response.json().catch(() => ({}));
@@ -518,6 +581,12 @@ async function mailsTo(world, address, subject) {
 
 module.exports = {
   budget,
+  lookup,
+  flowWait,
+  mailWait,
+  flow,
+  timeoutIsFine,
+  click,
   escapeRegExp,
   clean,
   labelText,

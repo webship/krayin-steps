@@ -99,6 +99,14 @@ module.exports = {
       },
       // The mail catcher (by default the site's address on port 8026).
       mailUrl: process.env.MAIL_URL || null,
+      // The ceilings of the waits of the steps, in ms (webship-js's waitBudget; WEBSHIP_WAIT_LOOKUP, _STEP and _PAGE
+      // win): lookup for a look at what shows at once or not at all, step for what a step waits to see (the site's
+      // lists and dialogs take a while: 15 s), page for a page to load.
+      timeouts: { lookup: 5000, step: 15000, page: 30000 },
+      // The lengths of the pack, in seconds: flowWait for a step that runs a whole flow (signing in, a form filled in
+      // and saved, a mail sent; WEBSHIP_CRM_FLOW_WAIT wins), mailWait for a mail to reach the mail catcher
+      // (WEBSHIP_CRM_MAIL_WAIT wins). Without them: webship-js's page length.
+      crm: { flowWait: 120, mailWait: 30 },
       minWaitTime: {
         page: 3000,
         before_scenario: 0,
